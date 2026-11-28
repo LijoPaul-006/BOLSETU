@@ -78,6 +78,7 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
   const [editUnit, setEditUnit] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
 
   // Update phase when speech recognition status changes
   useEffect(() => {
@@ -193,9 +194,49 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
     }
   };
 
+  // Dynamic re-validation on amount edit
+  const handleAmountChange = (newVal: string) => {
+    setEditAmount(newVal);
+    const num = parseFloat(newVal);
+    if (!extractedIntent) return;
+
+    const currentCustomer =
+      customers.find((c) => c.id === (selectedCustomerId || validation?.matchedCustomer?.id)) ||
+      validation?.matchedCustomer;
+    const currentBalance = currentCustomer?.outstanding_balance || 0;
+
+    const newIssues: { field: any; message: string; type: 'error' | 'warning' }[] = [];
+    if (!num || isNaN(num) || num <= 0) {
+      newIssues.push({
+        field: 'amount',
+        message: 'A positive financial amount in rupees is required.',
+        type: 'error',
+      });
+    } else if (extractedIntent.intent === 'repayment' && num > currentBalance) {
+      newIssues.push({
+        field: 'repayment_excess',
+        message: `Repayment amount ₹${num} exceeds customer's outstanding balance of ₹${currentBalance}. Repayments cannot exceed balance.`,
+        type: 'error',
+      });
+    }
+
+    setValidation((prev) => {
+      if (!prev) return null;
+      const otherIssues = prev.issues.filter(
+        (i) => i.field !== 'amount' && i.field !== 'repayment_excess'
+      );
+      const allIssues = [...otherIssues, ...newIssues];
+      return {
+        ...prev,
+        issues: allIssues,
+        isValid: !allIssues.some((i) => i.type === 'error'),
+      };
+    });
+  };
+
   // Step 6: Database Update
   const handleConfirmTransaction = async () => {
-    if (!extractedIntent || !validation) return;
+    if (!extractedIntent || !validation || isSaving || !validation.isValid) return;
 
     let customerId = selectedCustomerId || validation.matchedCustomer?.id;
     let customerName = validation.matchedCustomer?.name || extractedIntent.customer_name;
@@ -206,6 +247,7 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
       return;
     }
 
+    setIsSaving(true);
     setPhase('executing');
     try {
       if (!customerId && extractedIntent.customer_name) {
@@ -250,6 +292,8 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
     } catch (err: any) {
       setErrorMessage(err.message || 'Transaction submission failed.');
       setPhase('error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -491,7 +535,7 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
               <input
                 type="number"
                 value={editAmount}
-                onChange={(e) => setEditAmount(e.target.value)}
+                onChange={(e) => handleAmountChange(e.target.value)}
                 className="w-full font-bold text-base bg-offwhite border border-gray-300 rounded-xl px-3 py-2 focus:ring-2 focus:ring-forest text-forest"
                 placeholder="120"
               />
@@ -557,10 +601,11 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
           <div className="flex items-center gap-2 pt-2">
             <button
               onClick={handleConfirmTransaction}
-              className="flex-1 bg-forest text-white py-2.5 px-4 rounded-xl font-bold text-sm hover:bg-forest-light active:scale-98 transition shadow-sm flex items-center justify-center gap-1.5"
+              disabled={isSaving || (validation ? !validation.isValid : false)}
+              className="flex-1 bg-forest text-white py-2.5 px-4 rounded-xl font-bold text-sm hover:bg-forest-light active:scale-98 transition shadow-sm flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="w-4 h-4 text-mint" />
-              <span>Confirm Transaction</span>
+              <span>{isSaving ? 'Saving...' : 'Confirm Transaction'}</span>
             </button>
             <button
               onClick={() => {

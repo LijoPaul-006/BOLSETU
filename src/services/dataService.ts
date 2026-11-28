@@ -13,6 +13,7 @@ class DataService {
   private inMemoryProfile: Profile = DEMO_PROFILE;
   private inMemoryCustomers: Customer[] = [];
   private inMemoryTransactions: Transaction[] = [];
+  private lastSubmissionHash: string | null = null;
 
   constructor() {
     this.initLocalStore();
@@ -20,17 +21,19 @@ class DataService {
 
   private initLocalStore() {
     try {
-      const storedProfile = localStorage.getItem(STORAGE_KEYS.PROFILE);
-      const storedCustomers = localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
-      const storedTransactions = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+      if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
+        const storedProfile = window.localStorage.getItem(STORAGE_KEYS.PROFILE);
+        const storedCustomers = window.localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
+        const storedTransactions = window.localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
 
-      if (storedProfile && storedCustomers && storedTransactions) {
-        this.inMemoryProfile = JSON.parse(storedProfile);
-        this.inMemoryCustomers = JSON.parse(storedCustomers);
-        this.inMemoryTransactions = JSON.parse(storedTransactions);
-      } else {
-        this.resetDemoData();
+        if (storedProfile && storedCustomers && storedTransactions) {
+          this.inMemoryProfile = JSON.parse(storedProfile);
+          this.inMemoryCustomers = JSON.parse(storedCustomers);
+          this.inMemoryTransactions = JSON.parse(storedTransactions);
+          return;
+        }
       }
+      this.resetDemoData();
     } catch {
       this.inMemoryProfile = DEMO_PROFILE;
       this.inMemoryCustomers = [...INITIAL_DEMO_CUSTOMERS];
@@ -40,9 +43,11 @@ class DataService {
 
   private saveLocalStore() {
     try {
-      localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(this.inMemoryProfile));
-      localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(this.inMemoryCustomers));
-      localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(this.inMemoryTransactions));
+      if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') {
+        window.localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(this.inMemoryProfile));
+        window.localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(this.inMemoryCustomers));
+        window.localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(this.inMemoryTransactions));
+      }
     } catch (e) {
       console.warn('LocalStorage save failed:', e);
     }
@@ -241,14 +246,28 @@ class DataService {
 
     // Deduplication check: prevent identical submission within 4 seconds
     const submissionHash = `${customerId}_${type}_${amount}_${description}_${Math.floor(Date.now() / 4000)}`;
-    const lastHash = sessionStorage.getItem(STORAGE_KEYS.LAST_SUBMISSION_HASH);
+    const lastHash = typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(STORAGE_KEYS.LAST_SUBMISSION_HASH)
+      : this.lastSubmissionHash;
     if (lastHash === submissionHash) {
       throw new Error('Duplicate submission prevented. This transaction was just recorded.');
     }
-    sessionStorage.setItem(STORAGE_KEYS.LAST_SUBMISSION_HASH, submissionHash);
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(STORAGE_KEYS.LAST_SUBMISSION_HASH, submissionHash);
+    } else {
+      this.lastSubmissionHash = submissionHash;
+    }
 
     const customer = await this.getCustomerById(customerId);
     if (!customer) throw new Error(`Customer with ID ${customerId} not found.`);
+
+    // Scenario E: Prevent repayment exceeding outstanding balance
+    const currentBalance = await this.getCustomerBalance(customerId);
+    if (type === 'repayment' && amount > currentBalance) {
+      throw new Error(
+        `Repayment of ₹${amount} exceeds customer's outstanding balance of ₹${currentBalance}. Repayments cannot exceed balance.`
+      );
+    }
 
     if (this.isUsingRealSupabase() && supabase) {
       const { data: { user } } = await supabase.auth.getUser();

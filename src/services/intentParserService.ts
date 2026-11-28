@@ -389,14 +389,14 @@ class IntentParserService {
       }
     }
 
-    // Check Repayment vs Balance (Prevent unexplained negative balance)
+    // Check Repayment vs Balance (Scenario E: Prevent repayment exceeding outstanding balance)
     if (extracted.intent === 'repayment' && matchedCustomer && extracted.amount) {
       const currentBalance = matchedCustomer.outstanding_balance || 0;
       if (extracted.amount > currentBalance) {
         issues.push({
           field: 'repayment_excess',
-          message: `Repayment ₹${extracted.amount} exceeds current outstanding ₹${currentBalance}. It will create an advance credit.`,
-          type: 'warning',
+          message: `Repayment amount ₹${extracted.amount} exceeds customer's outstanding balance of ₹${currentBalance}. Repayments cannot exceed balance.`,
+          type: 'error',
         });
       }
     }
