@@ -184,12 +184,13 @@ Rules:
         console.warn("Failed to query models list:", e);
       }
 
-      // Prioritize full Gemini Flash models before lite models for high-accuracy Indic audio
+      // Prioritize active flash models for fast and accurate Indic audio transcription
       const candidateModels = Array.from(
         new Set([
-          "gemini-1.5-flash",
-          "gemini-2.5-flash",
           "gemini-flash-lite-latest",
+          "gemini-3.8-flash",
+          "gemini-2.5-flash",
+          "gemini-1.5-flash",
           ...discoveredModels.filter((m) => m.includes("flash")),
           ...discoveredModels,
         ])

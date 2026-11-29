@@ -266,7 +266,7 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
             message: 'Server-side Indic speech credentials not configured.',
             diagnostic:
               `Audio (${audioSizeKb} KB) captured successfully. ` +
-              (responseData.diagnostic || 'Configure BHASHINI_API_KEY (or GEMINI_API_KEY) in Supabase Edge Function Secrets. You can also use text input below.'),
+              (responseData.diagnostic || 'Configure Indic speech credentials in Supabase Edge Function Secrets. You can also use text input below.'),
             canRetry: true,
             suggestTextFallback: true,
             providerId: this.id,
