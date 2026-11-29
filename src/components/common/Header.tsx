@@ -64,7 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Reset Demo Data Button */}
           <button
             onClick={() => {
-              if (confirm('Reset demo data to initial sample ledger (Raju with ₹100 starting balance)?')) {
+              if (confirm('Reset ledger to clean baseline state (Raju with ₹0 balance)?')) {
                 onResetDemoData();
               }
             }}

@@ -93,30 +93,7 @@ const formatIso = (daysAgo: number, hoursAgo: number = 0) => {
 };
 
 export const INITIAL_DEMO_TRANSACTIONS: Transaction[] = [
-  // Raju: Previous credit sale ₹200, Repayment ₹100 -> Starting balance ₹100
-  // When user executes acceptance test (New credit sale ₹120), balance becomes ₹220
-  {
-    id: 'tx-raju-01',
-    user_id: DEMO_USER_ID,
-    customer_id: 'cust-raju-01',
-    customer_name: 'Raju',
-    transaction_type: 'credit_sale',
-    amount: 200,
-    description: 'Wheat flour & mustard oil',
-    quantity: 5,
-    unit: 'kg',
-    created_at: formatIso(5, 2),
-  },
-  {
-    id: 'tx-raju-02',
-    user_id: DEMO_USER_ID,
-    customer_id: 'cust-raju-01',
-    customer_name: 'Raju',
-    transaction_type: 'repayment',
-    amount: 100,
-    description: 'Cash repayment',
-    created_at: formatIso(3, 4),
-  },
+  // Raju starts with ₹0 balance so Phase 7 demonstration (₹120 credit - ₹50 repayment = ₹70 balance) is clean and exact
 
   // Priya Sharma: Active credit customer
   {

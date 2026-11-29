@@ -120,36 +120,24 @@ class DataService {
         return;
       }
 
+      // Fetch existing names to prevent any duplicate customer creation
+      const { data: existingAll } = await supabase
+        .from('customers')
+        .select('name')
+        .eq('user_id', userId);
+      const existingNames = new Set((existingAll || []).map((c: any) => c.name.toLowerCase()));
+
       // Create initial customers
       for (const cust of INITIAL_DEMO_CUSTOMERS) {
-        const { data: createdCust } = await supabase
-          .from('customers')
-          .insert({
-            user_id: userId,
-            name: cust.name,
-            phone: cust.phone || null,
-          })
-          .select()
-          .single();
-
-        if (createdCust && cust.name === 'Raju') {
-          // Raju: Initial credit sale ₹200, repayment ₹100 -> ₹100 starting balance
-          await supabase.from('transactions').insert({
-            user_id: userId,
-            customer_id: createdCust.id,
-            transaction_type: 'credit_sale',
-            amount: 200,
-            description: 'Wheat flour & mustard oil',
-            quantity: 5,
-            unit: 'kg',
-          });
-          await supabase.from('transactions').insert({
-            user_id: userId,
-            customer_id: createdCust.id,
-            transaction_type: 'repayment',
-            amount: 100,
-            description: 'Cash repayment',
-          });
+        if (!existingNames.has(cust.name.toLowerCase())) {
+          await supabase
+            .from('customers')
+            .insert({
+              user_id: userId,
+              name: cust.name,
+              phone: cust.phone || null,
+            });
+          existingNames.add(cust.name.toLowerCase());
         }
       }
     } catch (e) {

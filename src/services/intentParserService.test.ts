@@ -68,6 +68,25 @@ describe('intentParserService Multilingual & Indic Digit Normalization Tests', (
     expect(result.description).toBe('Rice');
   });
 
+  it('extracts Hindi repayment with वापस and Devanagari numerals', () => {
+    const text = 'राजू ने आज मुझे ₹50 वापस दिए।';
+    const result = intentParserService.parseDeterministically(text, 'hi-IN', sampleCustomers);
+
+    expect(result.intent).toBe('repayment');
+    expect(result.customer_name).toBe('Raju');
+    expect(result.matched_customer_id).toBe('c1');
+    expect(result.amount).toBe(50);
+  });
+
+  it('extracts Kannada natural language balance query with ಎಷ್ಟು', () => {
+    const text = 'ರಾಜು ಎಷ್ಟು ಹಣ ಕೊಡಬೇಕು';
+    const result = intentParserService.parseDeterministically(text, 'kn-IN', sampleCustomers);
+
+    expect(result.intent).toBe('balance_query');
+    expect(result.customer_name).toBe('Raju');
+    expect(result.matched_customer_id).toBe('c1');
+  });
+
   it('validates repayments exceeding balance (Scenario E)', async () => {
     const extracted = {
       intent: 'repayment' as const,

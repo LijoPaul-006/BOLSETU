@@ -404,9 +404,10 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
           <span className="text-[10px] font-semibold text-charcoal-muted uppercase">Voice Sample:</span>
           {[
             { id: 'en', label: 'English: Rice 120' },
+            { id: 'repayment_hi', label: 'Hindi Repay: ₹50' },
+            { id: 'query_kn', label: 'Kannada Query: Raju' },
             { id: 'hi', label: 'Hindi: चावल 120' },
             { id: 'kn', label: 'Kannada: ಅಕ್ಕಿ 120' },
-            { id: 'repayment_en', label: 'Repayment: ₹50' },
           ].map((t) => (
             <button
               key={t.id}
@@ -415,9 +416,9 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
                 const next = selectedAudioTest === t.id ? null : t.id;
                 setSelectedAudioTest(next);
                 (window as any).__bolsetu_test_audio = next;
-                if (next === 'hi') onLanguageChange('hi-IN');
-                else if (next === 'kn') onLanguageChange('kn-IN');
-                else if (next === 'en' || next === 'repayment_en') onLanguageChange('en-IN');
+                if (next === 'hi' || next === 'repayment_hi') onLanguageChange('hi-IN');
+                else if (next === 'kn' || next === 'query_kn') onLanguageChange('kn-IN');
+                else if (next === 'en') onLanguageChange('en-IN');
               }}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                 selectedAudioTest === t.id

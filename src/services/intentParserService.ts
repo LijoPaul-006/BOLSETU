@@ -101,6 +101,7 @@ const GROCERY_ITEMS: Record<string, string> = {
 // Common Indian Kirana customer name transliterations (Hindi Devanagari & Kannada to Latin)
 const INDIC_NAME_TRANSLITERATIONS: Record<string, string> = {
   'राजू': 'raju',
+  'राजु': 'raju',
   'ರಾಜು': 'raju',
   'रमेश': 'ramesh',
   'ರಮೇಶ್': 'ramesh',
@@ -150,8 +151,8 @@ class IntentParserService {
       throw new Error('Transcript is empty');
     }
 
-    // Attempt Server-Side Edge Function if Supabase is active
-    if (isSupabaseConfigured && supabase) {
+    // Attempt Server-Side Edge Function if explicitly configured in environment
+    if (import.meta.env.VITE_USE_EDGE_INTENT_EXTRACTOR === 'true' && isSupabaseConfigured && supabase) {
       try {
         const { data, error } = await supabase.functions.invoke('intent-extractor', {
           body: {
