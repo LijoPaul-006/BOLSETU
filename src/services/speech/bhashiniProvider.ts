@@ -1,23 +1,16 @@
 import { ISpeechRecognitionProvider, SpeechProviderId, SpeechRecognitionOptions } from './types';
-import { SupportedLanguage } from '../../types';
+import { isSupabaseConfigured, supabase } from '../supabaseClient';
 
 export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
   public readonly id: SpeechProviderId = 'bhashini';
   public readonly name = 'BHASHINI (Government of India Indic ASR)';
   public readonly description =
-    'Dedicated national AI engine for Indian Kirana languages (Kannada, Hindi, English) developed by NLTM / AI4Bharat.';
+    'Dedicated national AI engine for Indian Kirana languages (Kannada, Hindi, English) proxied securely via Supabase Edge Function.';
 
   private listening: boolean = false;
   private mediaRecorder: MediaRecorder | null = null;
   private audioChunks: Blob[] = [];
   private mediaStream: MediaStream | null = null;
-
-  private userId: string = import.meta.env.VITE_BHASHINI_USER_ID || '';
-  private apiKey: string = import.meta.env.VITE_BHASHINI_API_KEY || '';
-  private pipelineId: string = import.meta.env.VITE_BHASHINI_PIPELINE_ID || '';
-  private inferenceUrl: string =
-    import.meta.env.VITE_BHASHINI_INFERENCE_URL ||
-    'https://dhruva-api.bhashini.gov.in/services/inference/pipeline';
 
   public isAvailable(): boolean {
     if (typeof window === 'undefined') return false;
@@ -29,7 +22,8 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
   }
 
   public isConfigured(): boolean {
-    return !!(this.apiKey && (this.userId || this.pipelineId));
+    // Uses server-side Supabase Edge Function to protect credentials
+    return isSupabaseConfigured && supabase !== null;
   }
 
   public async requestMicrophonePermission(): Promise<boolean> {
@@ -179,7 +173,7 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
   }
 
   public abort(): void {
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+    if (this.mediaRecorder && this.listening && this.mediaRecorder.state !== 'inactive') {
       try {
         this.mediaRecorder.stop();
       } catch {
@@ -195,31 +189,19 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
     return this.listening;
   }
 
-  private mapLanguageToBhashiniCode(lang: SupportedLanguage): string {
-    switch (lang) {
-      case 'hi-IN':
-        return 'hi';
-      case 'kn-IN':
-        return 'kn';
-      case 'en-IN':
-      default:
-        return 'en';
-    }
-  }
-
   private async processRecordedAudio(
     audioBlob: Blob,
     options: SpeechRecognitionOptions
   ): Promise<void> {
-    const langCode = this.mapLanguageToBhashiniCode(options.language);
+    const audioSizeKb = Math.round(audioBlob.size / 1024);
 
-    if (!this.isConfigured()) {
+    if (!this.isConfigured() || !supabase) {
       options.onError({
         code: 'provider_error',
-        message: 'BHASHINI Indic ASR credentials not configured.',
+        message: 'Backend server connection is not configured.',
         diagnostic:
-          `Microphone audio (${Math.round(audioBlob.size / 1024)} KB) was recorded successfully. ` +
-          `To transcribe ${options.language} with Government of India BHASHINI/AI4Bharat, set VITE_BHASHINI_API_KEY in your environment, or switch to Web Speech / manual text input.`,
+          `Microphone audio (${audioSizeKb} KB) recorded successfully. ` +
+          `A connected Supabase backend is required to proxy transcription requests securely to BHASHINI/Indic ASR without exposing API keys in frontend code.`,
         canRetry: true,
         suggestTextFallback: true,
         providerId: this.id,
@@ -229,73 +211,116 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
     }
 
     try {
-      // Convert blob to base64
+      // Convert audio blob to base64
       const buffer = await audioBlob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       let binary = '';
       for (let i = 0; i < bytes.byteLength; i++) {
         binary += String.fromCharCode(bytes[i]);
       }
-      const base64Audio = btoa(binary);
+      const audioBase64 = btoa(binary);
 
-      const requestBody = {
-        pipelineTasks: [
-          {
-            taskType: 'asr',
-            config: {
-              language: {
-                sourceLanguage: langCode,
-              },
-            },
-          },
-        ],
-        inputData: {
-          audio: [
-            {
-              audioContent: base64Audio,
-            },
-          ],
+      // Invoke Supabase Edge Function 'indic-asr'
+      const { data, error } = await supabase.functions.invoke('indic-asr', {
+        body: {
+          audioBase64,
+          mimeType: audioBlob.type || 'audio/webm',
+          language: options.language,
         },
-      };
-
-      const response = await fetch(this.inferenceUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: this.apiKey,
-          ...(this.userId ? { userID: this.userId } : {}),
-        },
-        body: JSON.stringify(requestBody),
       });
 
-      if (!response.ok) {
-        throw new Error(`BHASHINI API HTTP error: ${response.status} ${response.statusText}`);
+      let responseData = data;
+      if (error) {
+        try {
+          if ((error as any).context && typeof (error as any).context.json === 'function') {
+            const body = await (error as any).context.json();
+            if (body && (body.error || body.message)) {
+              responseData = body;
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
 
-      const data = await response.json();
-      const output =
-        data?.pipelineResponse?.[0]?.output?.[0]?.source ||
-        data?.pipelineResponse?.[0]?.output?.[0]?.transcript ||
-        '';
+      if (error && !responseData?.error) {
+        console.warn('indic-asr invocation notice:', error);
+        options.onError({
+          code: 'network',
+          message: 'Speech transcription service notice.',
+          diagnostic:
+            `Microphone audio (${audioSizeKb} KB) captured. ` +
+            (error.message || 'Supabase Edge Function indic-asr is not deployed or unreachable.') +
+            ' To transcribe, deploy indic-asr on Supabase, or use Web Speech / manual text input.',
+          canRetry: true,
+          suggestTextFallback: true,
+          providerId: this.id,
+        });
+        return;
+      }
 
-      if (output && output.trim()) {
-        options.onResult(output.trim(), true);
+      if (responseData?.error) {
+        if (responseData.error === 'CREDENTIALS_NOT_CONFIGURED') {
+          options.onError({
+            code: 'provider_error',
+            message: 'Server-side Indic speech credentials not configured.',
+            diagnostic:
+              `Audio (${audioSizeKb} KB) captured successfully. ` +
+              (responseData.diagnostic || 'Configure BHASHINI_API_KEY (or GEMINI_API_KEY) in Supabase Edge Function Secrets. You can also use text input below.'),
+            canRetry: true,
+            suggestTextFallback: true,
+            providerId: this.id,
+          });
+        } else if (responseData.error === 'EMPTY_AUDIO' || responseData.error === 'NO_SPEECH_DETECTED') {
+          options.onError({
+            code: 'no-speech',
+            message: 'No speech was detected in the recording.',
+            diagnostic: responseData.diagnostic || 'Audio was captured but no speech words were identified. Speak clearly into the microphone.',
+            canRetry: true,
+            suggestTextFallback: true,
+            providerId: this.id,
+          });
+        } else if (responseData.error === 'UNSUPPORTED_LANGUAGE') {
+          options.onError({
+            code: 'provider_error',
+            message: `Language "${options.language}" is not supported.`,
+            diagnostic: responseData.diagnostic || 'Supported languages: Hindi (hi-IN), English (en-IN), Kannada (kn-IN).',
+            canRetry: false,
+            suggestTextFallback: true,
+            providerId: this.id,
+          });
+        } else {
+          options.onError({
+            code: 'provider_error',
+            message: responseData.message || 'Speech recognition notice.',
+            diagnostic: responseData.diagnostic || `Server returned: ${responseData.error}`,
+            canRetry: true,
+            suggestTextFallback: true,
+            providerId: this.id,
+          });
+        }
+        return;
+      }
+
+      const transcript = data?.transcript?.trim();
+      if (transcript) {
+        options.onResult(transcript, true);
       } else {
         options.onError({
           code: 'no-speech',
-          message: 'BHASHINI did not detect distinct speech words.',
-          diagnostic: 'The Indic speech model returned an empty transcript. Try speaking closer to the microphone.',
+          message: 'No speech transcript returned.',
+          diagnostic: 'The speech engine returned an empty transcript. Please speak closer to the mic.',
           canRetry: true,
           suggestTextFallback: true,
           providerId: this.id,
         });
       }
     } catch (err: any) {
-      console.warn('BHASHINI transcription request failed:', err);
+      console.warn('indic-asr processing error:', err);
       options.onError({
         code: 'network',
-        message: 'Failed to reach BHASHINI Indic ASR service.',
-        diagnostic: err?.message || 'Network request to BHASHINI inference pipeline failed.',
+        message: 'Network error communicating with speech backend.',
+        diagnostic: err?.message || 'Could not connect to Supabase Edge Function.',
         canRetry: true,
         suggestTextFallback: true,
         providerId: this.id,

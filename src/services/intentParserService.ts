@@ -98,6 +98,34 @@ const GROCERY_ITEMS: Record<string, string> = {
   sopu: 'Soap',
 };
 
+// Common Indian Kirana customer name transliterations (Hindi Devanagari & Kannada to Latin)
+const INDIC_NAME_TRANSLITERATIONS: Record<string, string> = {
+  'राजू': 'raju',
+  'ರಾಜು': 'raju',
+  'रमेश': 'ramesh',
+  'ರಮೇಶ್': 'ramesh',
+  'सुरेश': 'suresh',
+  'ಸುರೇಶ್': 'suresh',
+  'अनीता': 'anita',
+  'ಅನಿತಾ': 'anita',
+  'महेश': 'mahesh',
+  'ಮಹೇಶ್': 'mahesh',
+  'विकास': 'vikas',
+  'ವಿಕಾಸ್': 'vikas',
+  'प्रिया': 'priya',
+  'ಪ್ರಿಯಾ': 'priya',
+  'दीपक': 'deepak',
+  'ದೀಪಕ್': 'deepak',
+  'सुनीता': 'sunita',
+  'ಸುನಿತಾ': 'sunita',
+  'अमित': 'amit',
+  'ಅಮಿತ್': 'amit',
+  'संजय': 'sanjay',
+  'ಸಂಜಯ್': 'sanjay',
+  'पूजा': 'pooja',
+  'ಪೂಜಾ': 'pooja',
+};
+
 class IntentParserService {
   /**
    * Main entry point for natural language extraction.
@@ -346,11 +374,19 @@ class IntentParserService {
         type: 'error',
       });
     } else {
-      // Find matching customers
+      // Find matching customers with cross-script transliteration support
       const lowerName = rawName.toLowerCase();
-      const directMatches = customers.filter(
-        (c) => c.name.toLowerCase() === lowerName || c.name.toLowerCase().startsWith(lowerName)
-      );
+      const transliterated =
+        INDIC_NAME_TRANSLITERATIONS[rawName] || INDIC_NAME_TRANSLITERATIONS[lowerName];
+
+      const directMatches = customers.filter((c) => {
+        const cLower = c.name.toLowerCase();
+        return (
+          cLower === lowerName ||
+          cLower.startsWith(lowerName) ||
+          (transliterated && (cLower === transliterated || cLower.startsWith(transliterated)))
+        );
+      });
 
       if (directMatches.length === 1) {
         matchedCustomer = directMatches[0];
