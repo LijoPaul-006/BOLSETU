@@ -51,6 +51,10 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
     transcript,
     interimTranscript,
     error: speechError,
+    errorDetails,
+    activeProvider,
+    availableProviders,
+    setActiveProvider,
     startListening,
     stopListening,
     resetTranscript,
@@ -365,6 +369,30 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
               <X className="w-5 h-5" />
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Indic Speech Provider Selector */}
+      <div className="flex items-center justify-between bg-offwhite/90 border border-gray-200/80 rounded-2xl px-3 py-1.5 mt-3 mb-1">
+        <div className="flex items-center gap-1.5 text-[11px] text-charcoal-muted">
+          <Sparkles className="w-3.5 h-3.5 text-forest" />
+          <span className="font-semibold text-charcoal">Speech Provider:</span>
+        </div>
+        <div className="flex items-center gap-1">
+          {availableProviders.map((prov) => (
+            <button
+              key={prov.id}
+              onClick={() => setActiveProvider(prov.id)}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all ${
+                activeProvider === prov.id
+                  ? 'bg-forest text-white shadow-sm'
+                  : 'text-charcoal-muted hover:text-charcoal hover:bg-white'
+              }`}
+              title={prov.description}
+            >
+              {prov.name.includes('BHASHINI') ? 'BHASHINI (Indic)' : 'Web Speech'}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -706,30 +734,68 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
         </div>
       )}
 
-      {/* Error State */}
+      {/* Error State with Diagnostic & Provider Guidance */}
       {phase === 'error' && (
-        <div className="mb-4 bg-red-50 border border-red-200 rounded-2xl p-4 space-y-2 text-left">
-          <div className="flex items-center gap-2 text-red-800 font-semibold text-xs">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>Voice Command Notice</span>
+        <div className="mb-4 bg-amber-50/90 border border-amber-200 rounded-2xl p-4 space-y-2 text-left">
+          <div className="flex items-center justify-between text-amber-900 font-semibold text-xs">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600" />
+              <span>{errorDetails?.code === 'network' ? 'Speech Network Notice' : 'Voice Command Notice'}</span>
+            </div>
+            {errorDetails?.providerId && (
+              <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-mono font-medium">
+                {errorDetails.providerId === 'bhashini' ? 'BHASHINI' : 'Web Speech'}
+              </span>
+            )}
           </div>
-          <p className="text-xs text-red-700">{errorMessage}</p>
-          <div className="flex items-center gap-2 pt-1">
+          <p className="text-xs text-amber-900 font-medium">{errorMessage}</p>
+          {errorDetails?.diagnostic && (
+            <p className="text-[11px] text-charcoal-muted bg-white/80 p-2.5 rounded-xl border border-amber-100/80 leading-relaxed">
+              {errorDetails.diagnostic}
+            </p>
+          )}
+          <div className="flex items-center gap-2 pt-1 flex-wrap">
             <button
               onClick={handleStartRecording}
-              className="px-3 py-1.5 bg-forest text-white text-xs font-semibold rounded-lg flex items-center gap-1"
+              className="px-3 py-1.5 bg-forest text-white text-xs font-semibold rounded-lg flex items-center gap-1 shadow-sm hover:bg-forest-light transition"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Retry Voice</span>
             </button>
+            {activeProvider === 'web-speech' && (
+              <button
+                onClick={() => {
+                  setActiveProvider('bhashini');
+                  setErrorMessage('');
+                  setPhase('idle');
+                }}
+                className="px-3 py-1.5 bg-mint text-forest-dark text-xs font-semibold rounded-lg border border-forest/20 hover:bg-mint-light transition"
+              >
+                <span>Switch to BHASHINI</span>
+              </button>
+            )}
+            {activeProvider === 'bhashini' && (
+              <button
+                onClick={() => {
+                  setActiveProvider('web-speech');
+                  setErrorMessage('');
+                  setPhase('idle');
+                }}
+                className="px-3 py-1.5 bg-mint text-forest-dark text-xs font-semibold rounded-lg border border-forest/20 hover:bg-mint-light transition"
+              >
+                <span>Switch to Web Speech</span>
+              </button>
+            )}
             <button
               onClick={() => {
                 setPhase('idle');
                 setErrorMessage('');
+                const input = document.getElementById('manual-voice-fallback-input');
+                input?.focus();
               }}
-              className="px-3 py-1.5 border border-gray-300 text-charcoal-muted text-xs font-semibold rounded-lg hover:bg-white"
+              className="px-3 py-1.5 border border-gray-300 text-charcoal-muted text-xs font-semibold rounded-lg hover:bg-white transition"
             >
-              Dismiss
+              Type Below
             </button>
           </div>
         </div>
@@ -739,6 +805,7 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
       <div className="pt-3 border-t border-gray-100">
         <form onSubmit={handleTextFallbackSubmit} className="flex items-center gap-2">
           <input
+            id="manual-voice-fallback-input"
             type="text"
             value={manualInputFallback}
             onChange={(e) => setManualInputFallback(e.target.value)}
