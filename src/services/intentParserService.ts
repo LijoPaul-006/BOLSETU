@@ -126,6 +126,15 @@ const INDIC_NAME_TRANSLITERATIONS: Record<string, string> = {
   'ಪೂಜಾ': 'pooja',
 };
 
+// Normalize Devanagari and Kannada numerals to standard ASCII digits
+export function normalizeIndicDigits(str: string): string {
+  const indicDigits: Record<string, string> = {
+    '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+    '೦': '0', '೧': '1', '೨': '2', '೩': '3', '೪': '4', '೫': '5', '೬': '6', '೭': '7', '೮': '8', '೯': '9'
+  };
+  return str.replace(/[०-९೦-೯]/g, (char) => indicDigits[char] || char);
+}
+
 class IntentParserService {
   /**
    * Main entry point for natural language extraction.
@@ -185,7 +194,8 @@ class IntentParserService {
     language: SupportedLanguage,
     customers: Customer[]
   ): ExtractedIntent {
-    const lower = text.toLowerCase();
+    const normalizedText = normalizeIndicDigits(text);
+    const lower = normalizedText.toLowerCase();
 
     // 1. Determine Intent
     let intent: VoiceIntentType = 'credit_sale'; // default
@@ -240,22 +250,42 @@ class IntentParserService {
     let customerName = '';
     let matchedCustomerId: string | undefined;
 
-    // First scan known customer names (longer names first so "Priya Sharma" matches before "Priya")
     const sortedCustomers = [...customers].sort((a, b) => b.name.length - a.name.length);
-    for (const c of sortedCustomers) {
-      const cLower = c.name.toLowerCase();
-      // Match full name or first name
-      const firstName = cLower.split(' ')[0];
-      if (lower.includes(cLower) || (firstName.length >= 3 && lower.includes(firstName))) {
-        customerName = c.name;
-        matchedCustomerId = c.id;
-        break;
+
+    // 2a. Check Indic transliteration dictionary first (for Devanagari & Kannada script names)
+    for (const [indicName, latinName] of Object.entries(INDIC_NAME_TRANSLITERATIONS)) {
+      if (text.includes(indicName)) {
+        const found = sortedCustomers.find(
+          (c) => c.name.toLowerCase() === latinName || c.name.toLowerCase().startsWith(latinName)
+        );
+        if (found) {
+          customerName = found.name;
+          matchedCustomerId = found.id;
+          break;
+        } else {
+          customerName = latinName.charAt(0).toUpperCase() + latinName.slice(1);
+          break;
+        }
+      }
+    }
+
+    // 2b. If not matched via transliteration, scan known customer names
+    if (!customerName) {
+      for (const c of sortedCustomers) {
+        const cLower = c.name.toLowerCase();
+        // Match full name or first name
+        const firstName = cLower.split(' ')[0];
+        if (lower.includes(cLower) || (firstName.length >= 3 && lower.includes(firstName))) {
+          customerName = c.name;
+          matchedCustomerId = c.id;
+          break;
+        }
       }
     }
 
     // Fallback: If not in known list, pick first capitalized word or first non-stopword token
     if (!customerName) {
-      const words = text.split(/\s+/);
+      const words = normalizedText.split(/\s+/);
       for (const w of words) {
         const cleanW = w.replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, '');
         if (cleanW && /^[A-Z][a-z]+$/.test(cleanW) && !['How', 'Today', 'Rupaye', 'Rupees', 'Rs', 'Credit'].includes(cleanW)) {
@@ -280,7 +310,7 @@ class IntentParserService {
     ];
 
     for (const rx of amountRegexes) {
-      const match = text.match(rx);
+      const match = normalizedText.match(rx);
       if (match && match[1]) {
         amount = parseFloat(match[1]);
         break;
@@ -292,8 +322,8 @@ class IntentParserService {
     let unit: string | undefined;
 
     // Pattern: "two kilos", "2 kg", "5 packets", "1 litre", "2 kilos of rice"
-    const qtyRegex = /(?:(\d+(?:\.\d+)?)|(half|one|two|three|four|five|six|seven|eight|nine|ten|आधा|एक|दो|तीन|चार|पांच|ಎರಡು|ಒಂದು|ಮೂರು))\s*(kilos?|kg|kgs|packets?|pkts?|litres?|ltr|tin|bags?|grams?|gm|बोरी|किलो|ಲೀಟರ್|ಕೆಜಿ)/i;
-    const qtyMatch = text.match(qtyRegex);
+    const qtyRegex = /(?:(\d+(?:\.\d+)?)|(half|one|two|three|four|five|six|seven|eight|nine|ten|आधा|एक|दो|तीन|चार|पांच|ಎರಡು|ಒಂದು|ಮೂರು))\s*(kilos?|kg|kgs|packets?|pkts?|litres?|ltr|tin|bags?|grams?|gm|बोरी|किलो|ಕಿಲೋ|ಲೀಟರ್|ಕೆಜಿ)/i;
+    const qtyMatch = normalizedText.match(qtyRegex);
 
     if (qtyMatch) {
       if (qtyMatch[1]) {
@@ -303,7 +333,7 @@ class IntentParserService {
       }
 
       const rawUnit = (qtyMatch[3] || '').toLowerCase();
-      if (rawUnit.startsWith('k') || rawUnit.includes('किलो') || rawUnit.includes('ಕೆಜಿ')) {
+      if (rawUnit.startsWith('k') || rawUnit.includes('किलो') || rawUnit.includes('ಕಿಲೋ') || rawUnit.includes('ಕೆಜಿ')) {
         unit = 'kg';
       } else if (rawUnit.startsWith('l') || rawUnit.includes('ಲೀಟರ್')) {
         unit = 'litre';

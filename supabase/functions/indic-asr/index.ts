@@ -168,75 +168,112 @@ Rules:
 3. Transcribe numbers, product names (rice, dal, sugar, oil, atta, etc.), and customer names accurately.
 4. If there is no audible speech in the audio, respond with exactly: [NO_SPEECH]`;
 
-      const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
-
+      // Dynamically discover available models for this API key from Google AI Studio
+      let discoveredModels: string[] = [];
       try {
-        const geminiRes = await fetch(geminiEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: prompt },
-                  {
-                    inlineData: {
-                      mimeType: cleanMime,
-                      data: audioBase64,
-                    },
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.1,
-            },
-          }),
-        });
-
-        if (!geminiRes.ok) {
-          const errText = await geminiRes.text();
-          console.error("Gemini ASR HTTP error:", geminiRes.status, errText);
-          throw new Error(`Gemini ASR HTTP ${geminiRes.status}: ${errText}`);
+        const listRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}`
+        );
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          discoveredModels = (listData?.models || [])
+            .filter((m: any) => m.supportedGenerationMethods?.includes("generateContent"))
+            .map((m: any) => m.name.replace("models/", ""));
         }
+      } catch (e) {
+        console.warn("Failed to query models list:", e);
+      }
 
-        const geminiData = await geminiRes.json();
-        const rawTranscript =
-          geminiData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+      // Prioritize full Gemini Flash models before lite models for high-accuracy Indic audio
+      const candidateModels = Array.from(
+        new Set([
+          "gemini-1.5-flash",
+          "gemini-2.5-flash",
+          "gemini-flash-lite-latest",
+          ...discoveredModels.filter((m) => m.includes("flash")),
+          ...discoveredModels,
+        ])
+      );
 
-        if (!rawTranscript || rawTranscript === "[NO_SPEECH]") {
+      let lastErrorText = "";
+      for (const model of candidateModels) {
+        const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+          const geminiRes = await fetch(geminiEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: prompt },
+                    {
+                      inlineData: {
+                        mimeType: cleanMime,
+                        data: audioBase64,
+                      },
+                    },
+                  ],
+                },
+              ],
+              generationConfig: {
+                temperature: 0.1,
+              },
+            }),
+          });
+          clearTimeout(timeoutId);
+
+          if (!geminiRes.ok) {
+            lastErrorText = await geminiRes.text();
+            console.warn(`Gemini model ${model} HTTP ${geminiRes.status}:`, lastErrorText);
+            continue;
+          }
+
+          const geminiData = await geminiRes.json();
+          const rawTranscript =
+            geminiData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+
+          if (!rawTranscript || rawTranscript === "[NO_SPEECH]") {
+            return new Response(
+              JSON.stringify({
+                error: "NO_SPEECH_DETECTED",
+                message: "No clear speech was detected in the recording.",
+                diagnostic: "Microphone audio was received, but no words were recognized. Please speak clearly into the microphone.",
+                canRetry: true,
+              }),
+              { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+          }
+
           return new Response(
             JSON.stringify({
-              error: "NO_SPEECH_DETECTED",
-              message: "No clear speech was detected in the recording.",
-              diagnostic: "Microphone audio was received, but no words were recognized. Please speak clearly into the microphone.",
-              canRetry: true,
+              transcript: rawTranscript,
+              language,
+              provider: `gemini-${model}`,
+              audioSizeBytes: Math.round((audioBase64.length * 3) / 4),
             }),
             { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
           );
+        } catch (err: any) {
+          lastErrorText = err?.message || String(err);
         }
-
-        return new Response(
-          JSON.stringify({
-            transcript: rawTranscript,
-            language,
-            provider: "gemini-indic-asr",
-            audioSizeBytes: Math.round((audioBase64.length * 3) / 4),
-          }),
-          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      } catch (err: any) {
-        console.error("Gemini ASR failure:", err);
-        return new Response(
-          JSON.stringify({
-            error: "UPSTREAM_ASR_FAILURE",
-            message: "Server-side audio transcription failed.",
-            diagnostic: err?.message || "Failed to process audio through speech engine.",
-            canRetry: true,
-          }),
-          { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
       }
+
+      // If all candidate models failed:
+      return new Response(
+        JSON.stringify({
+          error: "UPSTREAM_ASR_FAILURE",
+          message: "Server-side audio transcription failed across Gemini models.",
+          diagnostic: `Discovered models: [${discoveredModels.slice(0, 10).join(", ")}]. Last error: ${lastErrorText}`,
+          canRetry: true,
+        }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // 5. Neither BHASHINI nor GEMINI is configured in Supabase Secrets
