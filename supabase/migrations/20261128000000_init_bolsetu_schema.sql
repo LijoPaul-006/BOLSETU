@@ -102,10 +102,16 @@ CREATE POLICY "Users can update own transactions"
     ON public.transactions FOR UPDATE
     USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own transactions" ON public.transactions;
+CREATE POLICY "Users can delete own transactions"
+    ON public.transactions FOR DELETE
+    USING (auth.uid() = user_id);
+
 -- 5. SECURE DATABASE VIEWS & FUNCTIONS
 
--- Customer balance view
-CREATE OR REPLACE VIEW public.customer_balances AS
+-- Customer balance view (with security_invoker = true so RLS is enforced on underlying tables)
+CREATE OR REPLACE VIEW public.customer_balances
+WITH (security_invoker = true) AS
 SELECT
     c.id AS customer_id,
     c.user_id,

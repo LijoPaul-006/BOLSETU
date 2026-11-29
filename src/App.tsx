@@ -7,7 +7,9 @@ import { TransactionsView } from './components/transactions/TransactionsView';
 import { VoiceAssistantSection } from './components/voice/VoiceAssistantSection';
 import { CustomerDetailModal } from './components/customers/CustomerDetailModal';
 import { NewCustomerModal } from './components/common/NewCustomerModal';
+import { AuthModal } from './components/common/AuthModal';
 import { dataService } from './services/dataService';
+import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 import { Customer, DashboardSummary, Profile, SupportedLanguage, Transaction } from './types';
 import { DEMO_PROFILE } from './data/demoData';
 
@@ -28,12 +30,19 @@ export function App() {
   const [selectedCustomerForDetail, setSelectedCustomerForDetail] = useState<Customer | null>(null);
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false);
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const isRealSupabase = dataService.isUsingRealSupabase();
 
   const loadData = async () => {
     try {
+      if (isSupabaseConfigured && supabase) {
+        const { data: { user } } = await supabase.auth.getUser();
+        setCurrentUserEmail(user?.email || (user?.is_anonymous ? 'Guest Kirana' : null));
+      }
+
       const [prof, sum, custs, txs] = await Promise.all([
         dataService.getProfile(),
         dataService.getDashboardSummary(),
@@ -57,7 +66,29 @@ export function App() {
 
   useEffect(() => {
     loadData();
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT' || !session) {
+          dataService.clearAuthCache();
+        }
+        setCurrentUserEmail(session?.user?.email || (session?.user?.is_anonymous ? 'Guest Kirana' : null));
+        loadData();
+      });
+      return () => {
+        subscription.unsubscribe();
+      };
+    }
   }, []);
+
+  const handleSignOut = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+      dataService.clearAuthCache();
+      setCurrentUserEmail(null);
+      await loadData();
+    }
+  };
 
   const handleResetDemoData = async () => {
     await dataService.resetDemoData();
@@ -81,6 +112,9 @@ export function App() {
         selectedLanguage={selectedLanguage}
         onLanguageChange={setSelectedLanguage}
         isRealSupabase={isRealSupabase}
+        currentUserEmail={currentUserEmail}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onSignOut={handleSignOut}
         onResetDemoData={handleResetDemoData}
       />
 
@@ -179,6 +213,13 @@ export function App() {
         isOpen={isAddCustomerOpen}
         onClose={() => setIsAddCustomerOpen(false)}
         onCustomerAdded={handleCustomerAdded}
+      />
+
+      {/* Auth Modal for Supabase Sign In / Sign Up */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onAuthSuccess={loadData}
       />
 
       {/* Mobile-first Bottom Navigation Bar */}

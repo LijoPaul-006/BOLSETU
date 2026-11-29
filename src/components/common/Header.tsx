@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, RotateCcw, Volume2, Globe } from 'lucide-react';
+import { Database, RotateCcw, Volume2, Globe, User, LogOut } from 'lucide-react';
 import { SupportedLanguage } from '../../types';
 
 interface HeaderProps {
@@ -8,6 +8,9 @@ interface HeaderProps {
   onLanguageChange: (lang: SupportedLanguage) => void;
   isRealSupabase: boolean;
   onResetDemoData: () => void;
+  currentUserEmail?: string | null;
+  onOpenAuth?: () => void;
+  onSignOut?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -16,6 +19,9 @@ export const Header: React.FC<HeaderProps> = ({
   onLanguageChange,
   isRealSupabase,
   onResetDemoData,
+  currentUserEmail,
+  onOpenAuth,
+  onSignOut,
 }) => {
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-gray-100 shadow-subtle px-4 py-3">
@@ -81,6 +87,34 @@ export const Header: React.FC<HeaderProps> = ({
             <Database className="w-3 h-3" />
             <span>{isRealSupabase ? 'Supabase' : 'Demo Mode'}</span>
           </div>
+
+          {/* User Auth Action */}
+          {currentUserEmail ? (
+            <div className="flex items-center gap-1.5 bg-forest-50 border border-mint rounded-lg px-2 py-1 text-xs">
+              <span className="max-w-[110px] truncate font-medium text-forest-dark" title={currentUserEmail}>
+                {currentUserEmail}
+              </span>
+              {onSignOut && (
+                <button
+                  onClick={onSignOut}
+                  title="Sign Out"
+                  className="p-0.5 text-charcoal-subtle hover:text-red-600 rounded"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            onOpenAuth && (
+              <button
+                onClick={onOpenAuth}
+                className="flex items-center gap-1 bg-forest text-white hover:bg-forest-light px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm transition"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign In</span>
+              </button>
+            )
+          )}
         </div>
       </div>
     </header>

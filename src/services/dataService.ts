@@ -34,7 +34,9 @@ class DataService {
           return;
         }
       }
-      this.resetDemoData();
+      this.inMemoryProfile = DEMO_PROFILE;
+      this.inMemoryCustomers = [...INITIAL_DEMO_CUSTOMERS];
+      this.inMemoryTransactions = [...INITIAL_DEMO_TRANSACTIONS];
     } catch {
       this.inMemoryProfile = DEMO_PROFILE;
       this.inMemoryCustomers = [...INITIAL_DEMO_CUSTOMERS];
@@ -58,8 +60,13 @@ class DataService {
     return isSupabaseConfigured && supabase !== null;
   }
 
+  public clearAuthCache(): void {
+    this.cachedUserId = null;
+  }
+
   public async ensureAuthenticatedUser(): Promise<string> {
     if (this.cachedUserId) return this.cachedUserId;
+
     if (this.isUsingRealSupabase() && supabase) {
       let { data: { user } } = await supabase.auth.getUser();
       if (!user) {
@@ -85,14 +92,12 @@ class DataService {
         this.cachedUserId = user.id;
         await supabase
           .from('profiles')
-          .insert({
+          .upsert({
             id: user.id,
             full_name: 'Ramesh Sharma',
             shop_name: 'Sharma General Kirana Store',
             preferred_language: 'en-IN',
-          })
-          .select()
-          .maybeSingle();
+          }, { onConflict: 'id' });
 
         return user.id;
       }
@@ -104,6 +109,17 @@ class DataService {
     if (!this.isUsingRealSupabase() || !supabase) return;
 
     try {
+      // Guard against duplicate seed: check if user already has any customer records
+      const { data: existing } = await supabase
+        .from('customers')
+        .select('id')
+        .eq('user_id', userId)
+        .limit(1);
+
+      if (existing && existing.length > 0) {
+        return;
+      }
+
       // Create initial customers
       for (const cust of INITIAL_DEMO_CUSTOMERS) {
         const { data: createdCust } = await supabase
