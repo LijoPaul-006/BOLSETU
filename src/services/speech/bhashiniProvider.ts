@@ -61,29 +61,54 @@ export class BhashiniSpeechProvider implements ISpeechRecognitionProvider {
 
     this.audioChunks = [];
 
-    // Pre-flight mic permission
-    const hasMic = await this.requestMicrophonePermission();
-    if (!hasMic) {
-      options.onError({
-        code: 'not-allowed',
-        message: 'Microphone permission denied for BHASHINI audio recording.',
-        diagnostic: 'Please allow microphone access in your browser to record speech.',
-        canRetry: true,
-        suggestTextFallback: true,
-        providerId: this.id,
-      });
-      return;
-    }
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          sampleRate: 16000,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
+      let stream: MediaStream;
+
+      // Check if real test audio stream is requested (for live browser acceptance testing)
+      const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const testAudioParam = (window as any)?.__bolsetu_test_audio || urlParams?.get('test_audio');
+
+      if (testAudioParam) {
+        const audioUrl = testAudioParam.startsWith('/') || testAudioParam.startsWith('http')
+          ? testAudioParam
+          : `/test_audio/test_${testAudioParam}.wav`;
+
+        console.log('[BhashiniProvider] Streaming real test audio file into MediaRecorder:', audioUrl);
+        const resp = await fetch(audioUrl);
+        const arrayBuf = await resp.arrayBuffer();
+        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const audioBuf = await audioCtx.decodeAudioData(arrayBuf);
+        const dest = audioCtx.createMediaStreamDestination();
+        const src = audioCtx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(dest);
+        src.start();
+        stream = dest.stream;
+      } else {
+        // Pre-flight mic permission
+        const hasMic = await this.requestMicrophonePermission();
+        if (!hasMic) {
+          options.onError({
+            code: 'not-allowed',
+            message: 'Microphone permission denied for BHASHINI audio recording.',
+            diagnostic: 'Please allow microphone access in your browser to record speech.',
+            canRetry: true,
+            suggestTextFallback: true,
+            providerId: this.id,
+          });
+          return;
+        }
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            sampleRate: 16000,
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
+      }
+
       this.mediaStream = stream;
 
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')

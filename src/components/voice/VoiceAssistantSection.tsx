@@ -62,6 +62,7 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
   } = useSpeechRecognition(selectedLanguage);
 
   const [phase, setPhase] = useState<AssistantPhase>('idle');
+  const [selectedAudioTest, setSelectedAudioTest] = useState<string | null>(null);
   const [editableTranscript, setEditableTranscript] = useState('');
   const [isEditingTranscript, setIsEditingTranscript] = useState(false);
   const [manualInputFallback, setManualInputFallback] = useState('');
@@ -398,6 +399,37 @@ export const VoiceAssistantSection: React.FC<VoiceAssistantSectionProps> = ({
 
       {/* Main Interactive Stage */}
       <div className="my-6 flex flex-col items-center justify-center text-center">
+        {/* Real Audio Acceptance Test Selector */}
+        <div className="mb-3 flex items-center justify-center gap-1.5 flex-wrap">
+          <span className="text-[10px] font-semibold text-charcoal-muted uppercase">Voice Sample:</span>
+          {[
+            { id: 'en', label: 'English: Rice 120' },
+            { id: 'hi', label: 'Hindi: चावल 120' },
+            { id: 'kn', label: 'Kannada: ಅಕ್ಕಿ 120' },
+            { id: 'repayment_en', label: 'Repayment: ₹50' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                const next = selectedAudioTest === t.id ? null : t.id;
+                setSelectedAudioTest(next);
+                (window as any).__bolsetu_test_audio = next;
+                if (next === 'hi') onLanguageChange('hi-IN');
+                else if (next === 'kn') onLanguageChange('kn-IN');
+                else if (next === 'en' || next === 'repayment_en') onLanguageChange('en-IN');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                selectedAudioTest === t.id
+                  ? 'bg-forest text-white border-forest shadow-sm'
+                  : 'bg-white text-charcoal border-gray-200 hover:bg-gray-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
         {/* Large Primary Mic Visual Element */}
         <div className="relative my-2">
           {isListening && (
