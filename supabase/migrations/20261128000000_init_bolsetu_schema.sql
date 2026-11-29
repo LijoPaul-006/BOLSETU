@@ -1,6 +1,6 @@
 -- ========================================================
 -- BOLSETU DATABASE SCHEMA & SECURITY POLICIES
--- Target: Supabase PostgreSQL
+-- Target: Supabase PostgreSQL (Production)
 -- ========================================================
 
 -- Enable UUID extension
@@ -50,44 +50,54 @@ ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 
 -- Profiles RLS
+DROP POLICY IF EXISTS "Users can view their own profile" ON public.profiles;
 CREATE POLICY "Users can view their own profile"
     ON public.profiles FOR SELECT
     USING (auth.uid() = id);
 
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
 CREATE POLICY "Users can update their own profile"
     ON public.profiles FOR UPDATE
     USING (auth.uid() = id);
 
+DROP POLICY IF EXISTS "Users can insert their own profile" ON public.profiles;
 CREATE POLICY "Users can insert their own profile"
     ON public.profiles FOR INSERT
     WITH CHECK (auth.uid() = id);
 
 -- Customers RLS
+DROP POLICY IF EXISTS "Users can view own customers" ON public.customers;
 CREATE POLICY "Users can view own customers"
     ON public.customers FOR SELECT
     USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create own customers" ON public.customers;
 CREATE POLICY "Users can create own customers"
     ON public.customers FOR INSERT
     WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own customers" ON public.customers;
 CREATE POLICY "Users can update own customers"
     ON public.customers FOR UPDATE
     USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete own customers" ON public.customers;
 CREATE POLICY "Users can delete own customers"
     ON public.customers FOR DELETE
     USING (auth.uid() = user_id);
 
 -- Transactions RLS
+DROP POLICY IF EXISTS "Users can view own transactions" ON public.transactions;
 CREATE POLICY "Users can view own transactions"
     ON public.transactions FOR SELECT
     USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create own transactions" ON public.transactions;
 CREATE POLICY "Users can create own transactions"
     ON public.transactions FOR INSERT
     WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update own transactions" ON public.transactions;
 CREATE POLICY "Users can update own transactions"
     ON public.transactions FOR UPDATE
     USING (auth.uid() = user_id);
@@ -145,7 +155,6 @@ DECLARE
     v_today_transactions_count INT;
     v_result JSON;
 BEGIN
-    -- Today's sales (credit sales created today UTC)
     SELECT COALESCE(SUM(amount), 0)
     INTO v_today_sales
     FROM public.transactions
@@ -153,7 +162,6 @@ BEGIN
       AND transaction_type = 'credit_sale'
       AND created_at >= date_trunc('day', timezone('utc'::text, now()));
 
-    -- Total outstanding across all customers
     SELECT COALESCE(SUM(
         CASE
             WHEN transaction_type = 'credit_sale' THEN amount
@@ -165,7 +173,6 @@ BEGIN
     FROM public.transactions
     WHERE user_id = p_user_id;
 
-    -- Number of transactions today
     SELECT COUNT(*)
     INTO v_today_transactions_count
     FROM public.transactions
@@ -181,3 +188,92 @@ BEGIN
     RETURN v_result;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- 6. BUSINESS LOGIC DATABASE TRIGGERS
+
+-- Trigger to validate repayment against outstanding balance (Requirement 8)
+CREATE OR REPLACE FUNCTION public.validate_transaction_record()
+RETURNS trigger AS $$
+DECLARE
+    v_balance NUMERIC;
+BEGIN
+    IF NEW.transaction_type = 'repayment' THEN
+        SELECT COALESCE(SUM(
+            CASE
+                WHEN transaction_type = 'credit_sale' THEN amount
+                WHEN transaction_type = 'repayment' THEN -amount
+                ELSE 0
+            END
+        ), 0)
+        INTO v_balance
+        FROM public.transactions
+        WHERE customer_id = NEW.customer_id AND user_id = NEW.user_id;
+
+        IF NEW.amount > COALESCE(v_balance, 0) THEN
+            RAISE EXCEPTION 'Repayment amount % exceeds customer outstanding balance %', NEW.amount, v_balance;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_validate_transaction ON public.transactions;
+CREATE TRIGGER trg_validate_transaction
+    BEFORE INSERT ON public.transactions
+    FOR EACH ROW EXECUTE FUNCTION public.validate_transaction_record();
+
+-- Trigger to prevent duplicate transactions within 5 seconds (Requirement 7)
+CREATE OR REPLACE FUNCTION public.prevent_duplicate_transaction()
+RETURNS trigger AS $$
+DECLARE
+    v_count INT;
+BEGIN
+    SELECT COUNT(*)
+    INTO v_count
+    FROM public.transactions
+    WHERE user_id = NEW.user_id
+      AND customer_id = NEW.customer_id
+      AND transaction_type = NEW.transaction_type
+      AND amount = NEW.amount
+      AND description = NEW.description
+      AND created_at >= (timezone('utc'::text, now()) - interval '5 seconds');
+
+    IF v_count > 0 THEN
+        RAISE EXCEPTION 'Duplicate transaction prevented within 5 seconds';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_prevent_duplicate_transaction ON public.transactions;
+CREATE TRIGGER trg_prevent_duplicate_transaction
+    BEFORE INSERT ON public.transactions
+    FOR EACH ROW EXECUTE FUNCTION public.prevent_duplicate_transaction();
+
+-- Trigger to auto-create profile on auth.users insert
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger AS $$
+BEGIN
+  INSERT INTO public.profiles (id, full_name, shop_name, preferred_language)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', 'Ramesh Sharma'),
+    COALESCE(NEW.raw_user_meta_data->>'shop_name', 'Sharma General Kirana Store'),
+    'en-IN'
+  )
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- 7. ROLE PERMISSIONS
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated;
+GRANT SELECT ON public.customer_balances TO anon, authenticated;
