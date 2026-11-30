@@ -127,7 +127,27 @@ Financial values are never calculated by unverified client state. Balances are d
 
 ---
 
-## 🚀 Getting Started
+## 🐳 One-Command Docker Deployment (Build for Bharat Specification)
+
+BOLSETU adheres strictly to the **Build for Bharat Round 2** evaluation requirements. Evaluators can launch the complete, self-contained application using Docker Compose with **one command and zero API keys**:
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/LijoPaul-006/BOLSETU.git
+cd BOLSETU
+
+# 2. Build and launch with Docker Compose
+docker compose up --build
+```
+
+- **Application URL:** Open [http://localhost:3000](http://localhost:3000) in your browser.
+- **Port:** Serves on port **3000** (`3000:3000`).
+- **Zero API Keys Required:** BOLSETU automatically initializes in **Offline / Evaluator Demo Mode** using local persistent storage. Sample customers (Raju, Priya Sharma, Suresh Kumar, Anita Devi, Vikram Singh), deterministic transaction parsing (English, Hindi, Kannada), confirmation workflows, and ledger accounting are 100% operational without needing any `.env` file or external API credentials.
+- **Restart Persistence:** Stopping and restarting the container (`docker compose stop` && `docker compose start`) safely preserves customer ledger records.
+
+---
+
+## 🚀 Local Development (Non-Docker)
 
 ### Prerequisites
 - Node.js (v18+)

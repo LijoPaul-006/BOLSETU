@@ -82,15 +82,15 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Backend Status Badge */}
           <div
-            title={isRealSupabase ? 'Connected to live Supabase PostgreSQL' : 'Local authenticated repository with offline mock storage'}
-            className={`hidden sm:flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-full border ${
+            title={isRealSupabase ? 'Connected to live Supabase PostgreSQL' : 'Operating in local persistent offline demo mode (No external API keys required)'}
+            className={`flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
               isRealSupabase
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-amber-50 text-amber-900 border-amber-300'
             }`}
           >
             <Database className="w-3 h-3" />
-            <span>{isRealSupabase ? 'Supabase' : 'Demo Mode'}</span>
+            <span>{isRealSupabase ? 'Supabase' : 'Offline / Demo'}</span>
           </div>
 
           {/* User Auth Action */}
