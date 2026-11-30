@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -6,7 +6,9 @@ import {
   Clock,
   CreditCard,
   Mic,
+  Sparkles,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { Customer, DashboardSummary, SupportedLanguage, Transaction } from '../../types';
 import { VoiceAssistantSection } from '../voice/VoiceAssistantSection';
@@ -32,8 +34,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
   onSelectCustomer,
 }) => {
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    return typeof window !== 'undefined'
+      ? localStorage.getItem('bolsetu_onboarded_dismissed') !== 'true'
+      : true;
+  });
+
   return (
     <div className="space-y-6 pb-20">
+      {/* First-time Kirana Onboarding Banner */}
+      {showOnboarding && (
+        <div className="bg-gradient-to-r from-mint/70 via-mint-light to-white rounded-2xl p-4 border border-forest/20 shadow-subtle relative">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-forest text-mint flex items-center justify-center flex-shrink-0 mt-0.5 shadow-sm">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-sm text-forest-dark">Welcome to BOLSETU</h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-forest text-white uppercase tracking-wider">
+                    Build for Bharat
+                  </span>
+                </div>
+                <p className="text-xs text-charcoal-muted mt-1 leading-relaxed">
+                  Voice-first Indian kirana credit ledger. Just tap the microphone and speak naturally in{' '}
+                  <strong className="text-charcoal">Hindi, English or Kannada</strong> to record sales, log repayments, or check customer balances with zero typing.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setShowOnboarding(false);
+                try {
+                  localStorage.setItem('bolsetu_onboarded_dismissed', 'true');
+                } catch {
+                  // ignore
+                }
+              }}
+              className="text-charcoal-muted hover:text-charcoal p-1 text-xs font-semibold rounded-lg hover:bg-forest/5 flex-shrink-0 transition-colors"
+              title="Dismiss onboarding banner"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
       {/* Metrics Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {/* Today's Sales */}

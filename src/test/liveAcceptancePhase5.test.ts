@@ -58,8 +58,18 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
     }
   });
 
+  // Helper function to resolve audio file path from public/test_audio or /tmp/bolsetu_audio
+  function resolveAudioPath(filename: string): string {
+    const p1 = `public/test_audio/${filename}`;
+    if (fs.existsSync(p1)) return p1;
+    const p2 = `/tmp/bolsetu_audio/${filename}`;
+    if (fs.existsSync(p2)) return p2;
+    return p1;
+  }
+
   // Helper function to invoke live deployed indic-asr Edge Function with real audio
-  async function transcribeAudio(filePath: string, language: string) {
+  async function transcribeAudio(filenameOrPath: string, language: string) {
+    const filePath = filenameOrPath.includes('/') ? filenameOrPath : resolveAudioPath(filenameOrPath);
     const buffer = fs.readFileSync(filePath);
     const audioBase64 = buffer.toString('base64');
     const t0 = Date.now();
@@ -87,7 +97,7 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
   describe('PART B: Three-Language Testing with Actual Audio', () => {
     it('English: Transcribes actual audio and verifies end-to-end pipeline', async () => {
       // 1. Audio Recording & Actual Speech Transcription
-      const result = await transcribeAudio('/tmp/bolsetu_audio/test_en.wav', 'en-IN');
+      const result = await transcribeAudio('test_en.wav', 'en-IN');
       expect(result.status).toBe(200);
       expect(result.body.transcript).toBeTruthy();
       expect(result.body.language).toBe('en-IN');
@@ -154,7 +164,7 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
 
     it('Hindi: Transcribes actual audio and verifies end-to-end pipeline', async () => {
       // 1. Audio Recording & Actual Speech Transcription
-      const result = await transcribeAudio('/tmp/bolsetu_audio/test_hi.wav', 'hi-IN');
+      const result = await transcribeAudio('test_hi.wav', 'hi-IN');
       expect(result.status).toBe(200);
       expect(result.body.transcript).toBeTruthy();
       expect(result.body.language).toBe('hi-IN');
@@ -187,7 +197,7 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
 
     it('Kannada: Transcribes actual audio and verifies Indic digit normalization', async () => {
       // 1. Audio Recording & Actual Speech Transcription
-      const result = await transcribeAudio('/tmp/bolsetu_audio/test_kn.wav', 'kn-IN');
+      const result = await transcribeAudio('test_kn.wav', 'kn-IN');
       expect(result.status).toBe(200);
       expect(result.body.transcript).toBeTruthy();
       expect(result.body.language).toBe('kn-IN');
@@ -223,7 +233,7 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
   describe('PART C: Repayment Acceptance Test', () => {
     it('Transcribes "Raju paid me 50 rupees today", previews repayment, confirms and updates balance to ₹70', async () => {
       // 1. Audio Transcription
-      const result = await transcribeAudio('/tmp/bolsetu_audio/test_repayment_en.wav', 'en-IN');
+      const result = await transcribeAudio('test_repayment_en.wav', 'en-IN');
       expect(result.status).toBe(200);
       expect(result.body.transcript.toLowerCase()).toContain('raju');
       expect(result.body.transcript.toLowerCase()).toContain('50');

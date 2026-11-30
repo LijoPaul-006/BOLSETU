@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "NODE_OPTIONS=\"--use-system-ca\" vitest run",
     "preview": "vite preview"
   },
   "dependencies": {

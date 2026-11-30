@@ -38,9 +38,14 @@ export const Header: React.FC<HeaderProps> = ({
                 बोलसेतु
               </span>
             </div>
-            <p className="text-xs text-charcoal-muted truncate max-w-[170px] sm:max-w-none font-medium mt-0.5">
-              {shopName}
-            </p>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <p className="text-xs text-charcoal-muted truncate max-w-[170px] sm:max-w-none font-medium">
+                {shopName}
+              </p>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-mint text-forest-dark border border-forest/20 uppercase tracking-wider">
+                Demo Shopkeeper
+              </span>
+            </div>
           </div>
         </div>
 
