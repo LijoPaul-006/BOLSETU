@@ -421,7 +421,7 @@ describe('BOLSETU Phase 5 Live Multilingual Voice Acceptance Tests', () => {
 
     it('Frontend bundle contains zero backend secrets or service-role keys', () => {
       const distFiles = fs.readdirSync('dist/assets');
-      const jsFiles = distFiles.filter((f) => f.endsWith('.js'));
+      const jsFiles = distFiles.filter((f: string) => f.endsWith('.js'));
       expect(jsFiles.length).toBeGreaterThan(0);
 
       for (const jsFile of jsFiles) {

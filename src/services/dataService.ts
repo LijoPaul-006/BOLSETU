@@ -15,6 +15,8 @@ class DataService {
   private inMemoryTransactions: Transaction[] = [];
   private lastSubmissionHash: string | null = null;
   private cachedUserId: string | null = null;
+  private authPromise: Promise<string> | null = null;
+  private seedPromise: Promise<void> | null = null;
 
   constructor() {
     this.initLocalStore();
@@ -66,92 +68,110 @@ class DataService {
 
   public async ensureAuthenticatedUser(): Promise<string> {
     if (this.cachedUserId) return this.cachedUserId;
+    if (this.authPromise) return this.authPromise;
 
-    if (this.isUsingRealSupabase() && supabase) {
-      let { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData?.session?.user) {
-          user = sessionData.session.user;
-        } else {
-          const { data: anonData } = await supabase.auth.signInAnonymously({
-            options: {
-              data: {
+    this.authPromise = (async () => {
+      try {
+        if (this.isUsingRealSupabase() && supabase) {
+          let { data: { user } } = await supabase.auth.getUser();
+          if (!user) {
+            const { data: sessionData } = await supabase.auth.getSession();
+            if (sessionData?.session?.user) {
+              user = sessionData.session.user;
+            } else {
+              const { data: anonData } = await supabase.auth.signInAnonymously({
+                options: {
+                  data: {
+                    full_name: 'Ramesh Sharma',
+                    shop_name: 'Sharma General Kirana Store',
+                  },
+                },
+              });
+              if (anonData?.user) {
+                user = anonData.user;
+              }
+            }
+          }
+
+          if (user) {
+            this.cachedUserId = user.id;
+            await supabase
+              .from('profiles')
+              .upsert({
+                id: user.id,
                 full_name: 'Ramesh Sharma',
                 shop_name: 'Sharma General Kirana Store',
-              },
-            },
-          });
-          if (anonData?.user) {
-            user = anonData.user;
+                preferred_language: 'en-IN',
+              }, { onConflict: 'id' });
+
+            return user.id;
           }
         }
+        return DEMO_USER_ID;
+      } finally {
+        this.authPromise = null;
       }
+    })();
 
-      if (user) {
-        this.cachedUserId = user.id;
-        await supabase
-          .from('profiles')
-          .upsert({
-            id: user.id,
-            full_name: 'Ramesh Sharma',
-            shop_name: 'Sharma General Kirana Store',
-            preferred_language: 'en-IN',
-          }, { onConflict: 'id' });
-
-        return user.id;
-      }
-    }
-    return DEMO_USER_ID;
+    return this.authPromise;
   }
 
-  private async seedSupabaseDemoData(userId: string) {
+  private async seedSupabaseDemoData(userId: string): Promise<void> {
     if (!this.isUsingRealSupabase() || !supabase) return;
+    if (this.seedPromise) return this.seedPromise;
 
-    try {
-      // Guard against duplicate seed: check if user already has any customer records
-      const { data: existing } = await supabase
-        .from('customers')
-        .select('id')
-        .eq('user_id', userId)
-        .limit(1);
+    this.seedPromise = (async () => {
+      try {
+        // Guard against duplicate seed: check if user already has any customer records
+        const { data: existing } = await supabase
+          .from('customers')
+          .select('id')
+          .eq('user_id', userId)
+          .limit(1);
 
-      if (existing && existing.length > 0) {
-        return;
-      }
-
-      // Fetch existing names to prevent any duplicate customer creation
-      const { data: existingAll } = await supabase
-        .from('customers')
-        .select('name')
-        .eq('user_id', userId);
-      const existingNames = new Set((existingAll || []).map((c: any) => c.name.toLowerCase()));
-
-      // Create initial customers
-      for (const cust of INITIAL_DEMO_CUSTOMERS) {
-        if (!existingNames.has(cust.name.toLowerCase())) {
-          await supabase
-            .from('customers')
-            .insert({
-              user_id: userId,
-              name: cust.name,
-              phone: cust.phone || null,
-            });
-          existingNames.add(cust.name.toLowerCase());
+        if (existing && existing.length > 0) {
+          return;
         }
+
+        // Fetch existing names to prevent any duplicate customer creation
+        const { data: existingAll } = await supabase
+          .from('customers')
+          .select('name')
+          .eq('user_id', userId);
+        const existingNames = new Set((existingAll || []).map((c: any) => c.name.toLowerCase()));
+
+        // Create initial customers
+        for (const cust of INITIAL_DEMO_CUSTOMERS) {
+          if (!existingNames.has(cust.name.toLowerCase())) {
+            await supabase
+              .from('customers')
+              .insert({
+                user_id: userId,
+                name: cust.name,
+                phone: cust.phone || null,
+              });
+            existingNames.add(cust.name.toLowerCase());
+          }
+        }
+      } catch (e) {
+        console.warn('Supabase demo data seed notice:', e);
+      } finally {
+        this.seedPromise = null;
       }
-    } catch (e) {
-      console.warn('Supabase demo data seed notice:', e);
-    }
+    })();
+
+    return this.seedPromise;
   }
 
   public async resetDemoData(): Promise<void> {
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      await supabase.from('transactions').delete().eq('user_id', userId);
-      await supabase.from('customers').delete().eq('user_id', userId);
-      await this.seedSupabaseDemoData(userId);
-      return;
+      if (userId && userId !== DEMO_USER_ID) {
+        await supabase.from('transactions').delete().eq('user_id', userId);
+        await supabase.from('customers').delete().eq('user_id', userId);
+        await this.seedSupabaseDemoData(userId);
+        return;
+      }
     }
 
     this.inMemoryProfile = { ...DEMO_PROFILE };
@@ -163,12 +183,14 @@ class DataService {
   public async getProfile(): Promise<Profile> {
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle();
-      if (!error && data) return data as Profile;
+      if (userId && userId !== DEMO_USER_ID) {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle();
+        if (!error && data) return data as Profile;
+      }
     }
     return this.inMemoryProfile;
   }
@@ -176,38 +198,40 @@ class DataService {
   public async getCustomers(query?: string): Promise<Customer[]> {
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      let req = supabase.from('customer_balances').select('*');
-      if (query && query.trim()) {
-        req = req.ilike('name', `%${query.trim()}%`);
-      }
-      const { data, error } = await req.order('name');
-      if (!error && data) {
-        if (data.length === 0 && !query) {
-          await this.seedSupabaseDemoData(userId);
-          const { data: seeded } = await supabase.from('customer_balances').select('*').order('name');
-          if (seeded) {
-            return seeded.map((d: any) => ({
-              id: d.customer_id,
-              user_id: d.user_id,
-              name: d.name,
-              phone: d.phone,
-              created_at: d.created_at,
-              outstanding_balance: Number(d.outstanding_balance || 0),
-              total_transactions: Number(d.total_transactions || 0),
-              last_transaction_at: d.last_transaction_at,
-            }));
-          }
+      if (userId && userId !== DEMO_USER_ID) {
+        let req = supabase.from('customer_balances').select('*');
+        if (query && query.trim()) {
+          req = req.ilike('name', `%${query.trim()}%`);
         }
-        return data.map((d: any) => ({
-          id: d.customer_id,
-          user_id: d.user_id,
-          name: d.name,
-          phone: d.phone,
-          created_at: d.created_at,
-          outstanding_balance: Number(d.outstanding_balance || 0),
-          total_transactions: Number(d.total_transactions || 0),
-          last_transaction_at: d.last_transaction_at,
-        }));
+        const { data, error } = await req.order('name');
+        if (!error && data) {
+          if (data.length === 0 && !query) {
+            await this.seedSupabaseDemoData(userId);
+            const { data: seeded } = await supabase.from('customer_balances').select('*').order('name');
+            if (seeded) {
+              return seeded.map((d: any) => ({
+                id: d.customer_id,
+                user_id: d.user_id,
+                name: d.name,
+                phone: d.phone,
+                created_at: d.created_at,
+                outstanding_balance: Number(d.outstanding_balance || 0),
+                total_transactions: Number(d.total_transactions || 0),
+                last_transaction_at: d.last_transaction_at,
+              }));
+            }
+          }
+          return data.map((d: any) => ({
+            id: d.customer_id,
+            user_id: d.user_id,
+            name: d.name,
+            phone: d.phone,
+            created_at: d.created_at,
+            outstanding_balance: Number(d.outstanding_balance || 0),
+            total_transactions: Number(d.total_transactions || 0),
+            last_transaction_at: d.last_transaction_at,
+          }));
+        }
       }
     }
 
@@ -253,21 +277,23 @@ class DataService {
 
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      const { data, error } = await supabase
-        .from('customers')
-        .insert({ user_id: userId, name: trimmedName, phone: phone?.trim() || null })
-        .select()
-        .single();
-      if (error) throw new Error(error.message);
-      return {
-        id: data.id,
-        user_id: data.user_id,
-        name: data.name,
-        phone: data.phone,
-        created_at: data.created_at,
-        outstanding_balance: 0,
-        total_transactions: 0,
-      };
+      if (userId && userId !== DEMO_USER_ID) {
+        const { data, error } = await supabase
+          .from('customers')
+          .insert({ user_id: userId, name: trimmedName, phone: phone?.trim() || null })
+          .select()
+          .single();
+        if (error) throw new Error(error.message);
+        return {
+          id: data.id,
+          user_id: data.user_id,
+          name: data.name,
+          phone: data.phone,
+          created_at: data.created_at,
+          outstanding_balance: 0,
+          total_transactions: 0,
+        };
+      }
     }
 
     const newCustomer: Customer = {
@@ -288,11 +314,13 @@ class DataService {
   public async getCustomerBalance(customerId: string): Promise<number> {
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      const { data, error } = await supabase.rpc('get_customer_balance', {
-        p_customer_id: customerId,
-        p_user_id: userId,
-      });
-      if (!error && data !== null) return Number(data);
+      if (userId && userId !== DEMO_USER_ID) {
+        const { data, error } = await supabase.rpc('get_customer_balance', {
+          p_customer_id: customerId,
+          p_user_id: userId,
+        });
+        if (!error && data !== null) return Number(data);
+      }
     }
 
     const txs = this.inMemoryTransactions.filter((t) => t.customer_id === customerId);
@@ -303,31 +331,34 @@ class DataService {
 
   public async getTransactions(filter?: { customerId?: string; type?: TransactionType }): Promise<Transaction[]> {
     if (this.isUsingRealSupabase() && supabase) {
-      let req = supabase
-        .from('transactions')
-        .select(`
-          id, user_id, customer_id, transaction_type, amount, description, quantity, unit, created_at,
-          customers ( name )
-        `)
-        .order('created_at', { ascending: false });
+      const userId = await this.ensureAuthenticatedUser();
+      if (userId && userId !== DEMO_USER_ID) {
+        let req = supabase
+          .from('transactions')
+          .select(`
+            id, user_id, customer_id, transaction_type, amount, description, quantity, unit, created_at,
+            customers ( name )
+          `)
+          .order('created_at', { ascending: false });
 
-      if (filter?.customerId) req = req.eq('customer_id', filter.customerId);
-      if (filter?.type) req = req.eq('transaction_type', filter.type);
+        if (filter?.customerId) req = req.eq('customer_id', filter.customerId);
+        if (filter?.type) req = req.eq('transaction_type', filter.type);
 
-      const { data, error } = await req;
-      if (!error && data) {
-        return data.map((d: any) => ({
-          id: d.id,
-          user_id: d.user_id,
-          customer_id: d.customer_id,
-          customer_name: d.customers?.name || 'Customer',
-          transaction_type: d.transaction_type,
-          amount: Number(d.amount),
-          description: d.description,
-          quantity: d.quantity ? Number(d.quantity) : undefined,
-          unit: d.unit || undefined,
-          created_at: d.created_at,
-        }));
+        const { data, error } = await req;
+        if (!error && data) {
+          return data.map((d: any) => ({
+            id: d.id,
+            user_id: d.user_id,
+            customer_id: d.customer_id,
+            customer_name: d.customers?.name || 'Customer',
+            transaction_type: d.transaction_type,
+            amount: Number(d.amount),
+            description: d.description,
+            quantity: d.quantity ? Number(d.quantity) : undefined,
+            unit: d.unit || undefined,
+            created_at: d.created_at,
+          }));
+        }
       }
     }
 
@@ -379,39 +410,40 @@ class DataService {
 
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
+      if (userId && userId !== DEMO_USER_ID) {
+        const { data, error } = await supabase
+          .from('transactions')
+          .insert({
+            user_id: userId,
+            customer_id: customerId,
+            transaction_type: type,
+            amount,
+            description: description.trim(),
+            quantity: quantity || null,
+            unit: unit?.trim() || null,
+          })
+          .select()
+          .single();
 
-      const { data, error } = await supabase
-        .from('transactions')
-        .insert({
-          user_id: userId,
-          customer_id: customerId,
-          transaction_type: type,
-          amount,
-          description: description.trim(),
-          quantity: quantity || null,
-          unit: unit?.trim() || null,
-        })
-        .select()
-        .single();
+        if (error) throw new Error(error.message);
 
-      if (error) throw new Error(error.message);
-
-      const newBalance = await this.getCustomerBalance(customerId);
-      return {
-        transaction: {
-          id: data.id,
-          user_id: data.user_id,
-          customer_id: data.customer_id,
-          customer_name: customer.name,
-          transaction_type: data.transaction_type,
-          amount: Number(data.amount),
-          description: data.description,
-          quantity: data.quantity ? Number(data.quantity) : undefined,
-          unit: data.unit || undefined,
-          created_at: data.created_at,
-        },
-        newBalance,
-      };
+        const newBalance = await this.getCustomerBalance(customerId);
+        return {
+          transaction: {
+            id: data.id,
+            user_id: data.user_id,
+            customer_id: data.customer_id,
+            customer_name: customer.name,
+            transaction_type: data.transaction_type,
+            amount: Number(data.amount),
+            description: data.description,
+            quantity: data.quantity ? Number(data.quantity) : undefined,
+            unit: data.unit || undefined,
+            created_at: data.created_at,
+          },
+          newBalance,
+        };
+      }
     }
 
     // Local store execution
@@ -438,15 +470,17 @@ class DataService {
   public async getDashboardSummary(): Promise<DashboardSummary> {
     if (this.isUsingRealSupabase() && supabase) {
       const userId = await this.ensureAuthenticatedUser();
-      const { data, error } = await supabase.rpc('get_dashboard_summary', {
-        p_user_id: userId,
-      });
-      if (!error && data) {
-        return {
-          today_sales: Number(data.today_sales || 0),
-          total_outstanding: Number(data.total_outstanding || 0),
-          today_transactions_count: Number(data.today_transactions_count || 0),
-        };
+      if (userId && userId !== DEMO_USER_ID) {
+        const { data, error } = await supabase.rpc('get_dashboard_summary', {
+          p_user_id: userId,
+        });
+        if (!error && data) {
+          return {
+            today_sales: Number(data.today_sales || 0),
+            total_outstanding: Number(data.total_outstanding || 0),
+            today_transactions_count: Number(data.today_transactions_count || 0),
+          };
+        }
       }
     }
 
